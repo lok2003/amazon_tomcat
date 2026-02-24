@@ -1,0 +1,83 @@
+---
+  - name: install tomcat on Amazon-Linux
+    hosts: appserver
+    become: yes 
+    tasks: 
+      - name: fail if not Amazon-Linux
+        ansible.builtin.fail:
+          msg: This playbook is only for Amazon-Linux
+        when: ansible_facts['distribution'] != "Amazon"
+      - name: Install java
+        ansible.builtin.dnf:
+          name: "{{ java_package_name }}"
+          update_cache: yes
+          state: present
+      - name: Create a tomcat group
+        ansible.builtin.group:
+          name: "{{ tomcat_group }}"
+          state: present
+      
+      - name: Create a tomcat user
+        ansible.builtin.user:
+          name: "{{ tomcat_user }}"
+          create_home: yes
+          group: "{{ tomcat_group }}"
+          home: "{{ tomcat_home_dir }}"
+          shell: "{{ tomcat_shell }}"
+      - name: check for bin folder
+        ansible.builtin.stat:
+          path: "{{ tomcat_home_dir }}/bin"
+        register: bin_folder
+      - name: download and extract tomcat
+        ansible.builtin.unarchive:
+          src: "{{ tomcat_download_url }}"
+          dest: "{{ tomcat_home_dir }}"
+          owner: "{{ tomcat_user }}"
+          group: "{{ tomcat_group }}"
+          remote_src: yes
+          extra_opts:
+            - --strip-components=1 
+        when: bin_folder.stat.exists == false
+      - name: copy tomcat-users file
+        ansible.builtin.template:
+          src: templates/tomcat-users.xml.j2
+          dest: "{{ tomcat_home_dir }}/conf/tomcat-users.xml"
+          owner: "{{ tomcat_user }}"
+          group: "{{ tomcat_group }}"
+          mode: '0600'
+        notify:
+          - enable and start tomcat service
+      - name: copy manager context file
+        ansible.builtin.template:
+          src: templates/context.xml.j2
+          dest: "{{ tomcat_home_dir }}/webapps/manager/META-INF/context.xml"
+          owner: "{{ tomcat_user }}"
+          group: "{{ tomcat_group }}"
+          mode: '0600'
+        notify:
+          - enable and start tomcat service
+      - name: copy host-manager context file
+        ansible.builtin.template:
+          src: templates/context.xml.j2
+          dest: "{{ tomcat_home_dir }}/webapps/host-manager/META-INF/context.xml"
+          owner: "{{ tomcat_user }}"
+          group: "{{ tomcat_group }}"
+          mode: '0600'
+        notify:
+          - enable and start tomcat service
+      - name: copy tomcat service file
+        ansible.builtin.template:
+          src: templates/tomcat.service.j2
+          dest: /etc/systemd/system/tomcat.service
+          owner: root
+          group: root
+          mode: '0644'
+        notify:
+          - enable and start tomcat service
+    handlers: 
+      - name: enable and start tomcat service
+        ansible.builtin.systemd:
+          name: tomcat
+          enabled: yes
+          state: restarted
+          daemon_reload: yes
